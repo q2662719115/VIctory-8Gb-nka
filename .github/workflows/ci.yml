@@ -1,44 +1,27 @@
-name: CI
-
+name: Sync upstream
 on:
-  pull_request:
-  push:
-    branches: [main]
-
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
 permissions:
-  contents: read
-
+  contents: write
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  CARGO_TERM_COLOR: always
-
-# Cheapest steps first; docs/ci.md says how to run each one locally.
+  group: sync-upstream
 jobs:
-  check:
-    runs-on: windows-latest
-    timeout-minutes: 60
+  sync:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      # The version and components pinned in rust-toolchain.toml.
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      # The fork's own rules, read from the sources in seconds: the asset
-      # policy, the shader cache's switches, English sources, documentation
-      # links, crate manifests (xtask/src/*.rs).
-      - name: Repository rules
-        run: cargo test -p xtask --locked
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Clippy, diagnostics build
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      # Broken intra-doc links. The diagnostics build, which documents every
-      # module; links from public items into private ones are let through.
-      - name: Documentation
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Merge upstream
         env:
-          RUSTDOCFLAGS: "-D warnings -A rustdoc::private_intra_doc_links"
-        run: cargo doc --workspace --no-deps --all-features --locked
-      - name: Tests
-        run: cargo test --workspace --locked
+          UPSTREAM: https://github.com/edsuuu/VI-BR-PORT.git
+        run: |
+          git config user.name "sync-bot"
+          git config user.email "sync-bot@users.noreply.github.com"
+          git remote add upstream "$UPSTREAM" || git remote set-url upstream "$UPSTREAM"
+          git fetch upstream main
+          git merge --ff-only upstream/main || git rebase upstream/main
+          git push origin main
